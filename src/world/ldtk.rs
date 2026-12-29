@@ -51,18 +51,28 @@ pub struct OverworldMap {
 }
 
 impl OverworldMap {
-    pub fn load(path: &Path) -> Result<Self, String> {
-        let map = load_ldtk_chunks(path)?;
+    pub fn from_chunks(map: HashMap<IVec2, LoadedChunk>) -> Self {
         let spawn_pos = map
             .values()
             .flat_map(|c| c.entities.iter())
             .find(|e| e.identifier == "PlayerSpawn")
             .map(|e| e.world_px)
             .unwrap_or(Vec2::new(256.0, 256.0));
-        Ok(Self {
+        Self {
             chunks: map,
             spawn_pos,
-        })
+        }
+    }
+
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let map = load_ldtk_chunks(path)?;
+        Ok(Self::from_chunks(map))
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn load_from_android_apk() -> Result<Self, String> {
+        let map = load_ldtk_chunks_from_android_apk(c"maps/overworld.ldtk", "maps/overworld.ldtk")?;
+        Ok(Self::from_chunks(map))
     }
 
     pub fn is_solid_at(&self, pos: Vec2) -> bool {
@@ -96,12 +106,37 @@ pub fn chunk_cell_for_pos(pos: Vec2) -> IVec2 {
 pub fn load_ldtk_chunks(path: &Path) -> Result<HashMap<IVec2, LoadedChunk>, String> {
     let raw = fs::read_to_string(path)
         .map_err(|err| format!("failed to read LDtk map {}: {err}", path.display()))?;
-    let json: Value = serde_json::from_str(&raw)
-        .map_err(|err| format!("failed to parse LDtk JSON {}: {err}", path.display()))?;
+    parse_ldtk_chunks_str(&raw, &path.display().to_string())
+}
+
+#[cfg(target_os = "android")]
+pub fn load_ldtk_chunks_from_android_apk(
+    rel: &std::ffi::CStr,
+    label: &str,
+) -> Result<HashMap<IVec2, LoadedChunk>, String> {
+    use std::io::Read;
+
+    let app = bevy::android::ANDROID_APP
+        .get()
+        .ok_or_else(|| "android_app unavailable for LDtk load".to_owned())?;
+    let mut asset = app
+        .asset_manager()
+        .open(rel)
+        .ok_or_else(|| format!("android apk map missing: {label}"))?;
+    let mut raw = String::new();
+    asset
+        .read_to_string(&mut raw)
+        .map_err(|err| format!("failed reading android LDtk map {label}: {err}"))?;
+    parse_ldtk_chunks_str(&raw, label)
+}
+
+pub fn parse_ldtk_chunks_str(raw: &str, label: &str) -> Result<HashMap<IVec2, LoadedChunk>, String> {
+    let json: Value = serde_json::from_str(raw)
+        .map_err(|err| format!("failed to parse LDtk JSON {label}: {err}"))?;
     let levels = json
         .get("levels")
         .and_then(Value::as_array)
-        .ok_or_else(|| format!("LDtk map {} missing levels array", path.display()))?;
+        .ok_or_else(|| format!("LDtk map {label} missing levels array"))?;
 
     let mut chunks = HashMap::new();
     for lvl in levels {

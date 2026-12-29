@@ -143,11 +143,26 @@ pub fn load_handcrafted_dungeon(
     progress: &DungeonProgress,
     is_shadowblade: bool,
 ) -> Result<ActiveDungeon, String> {
-    let path = assets_dir
-        .join("maps")
-        .join("dungeons")
-        .join(format!("{dungeon_id}.ldtk"));
-    let chunks = load_ldtk_chunks(&path)?;
+    #[cfg(target_os = "android")]
+    let chunks = {
+        let _ = assets_dir;
+        if dungeon_id == "sunken_crypt" {
+            crate::world::ldtk::load_ldtk_chunks_from_android_apk(
+                c"maps/dungeons/sunken_crypt.ldtk",
+                "maps/dungeons/sunken_crypt.ldtk",
+            )?
+        } else {
+            return Err(format!("unknown android dungeon '{dungeon_id}'"));
+        }
+    };
+    #[cfg(not(target_os = "android"))]
+    let chunks = {
+        let path = assets_dir
+            .join("maps")
+            .join("dungeons")
+            .join(format!("{dungeon_id}.ldtk"));
+        load_ldtk_chunks(&path)?
+    };
     let chunk = chunks
         .values()
         .next()

@@ -11,11 +11,15 @@ pub struct AudioState {
     pub active_ambience: Option<String>,
     pub recent_sfx_count: usize,
     pub paused: bool,
+    pub pending_sfx: Vec<String>,
 }
 
 impl AudioState {
-    pub fn emit_sfx(&mut self, _sfx_id: &str) {
+    pub fn emit_sfx(&mut self, sfx_id: &str) {
         self.recent_sfx_count = self.recent_sfx_count.saturating_add(1);
+        if self.pending_sfx.len() < 16 {
+            self.pending_sfx.push(sfx_id.to_owned());
+        }
     }
 }
 

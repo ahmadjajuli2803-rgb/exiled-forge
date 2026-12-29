@@ -3,6 +3,7 @@ pub mod core;
 pub mod data;
 pub mod e2e_api;
 pub mod gameplay;
+pub mod play;
 pub mod save;
 pub mod ui;
 pub mod world;
@@ -15,17 +16,17 @@ use std::time::{Duration, Instant};
 use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
-use bevy::window::{Window, WindowPlugin, WindowResolution};
+#[cfg(not(target_os = "android"))]
+use bevy::window::WindowResolution;
+use bevy::window::{Window, WindowPlugin};
 use bevy::winit::WinitSettings;
 
 use crate::audio::AudioPlugin;
-use crate::core::viewport::{
-    PIXEL_PERFECT_LAYERS, Z_ACTORS, Z_DECOR, Z_GROUND, Z_VFX, Z_WORLD_UI, snap_translation,
-};
 use crate::core::{CoreHeadlessPlugin, CorePlugin};
 use crate::data::ids::{EnemyId, ItemId};
 use crate::data::{DataPlugin, load_registry_from_dir};
 use crate::gameplay::GameplayPlugin;
+use crate::play::{LivePlayPlugin, ShowcaseAssets};
 use crate::ui::UiPlugin;
 use crate::world::WorldPlugin;
 
@@ -138,188 +139,10 @@ impl Plugin for ExiledForgePlugin {
             WorldPlugin,
             AudioPlugin,
             GameplayPlugin,
+            LivePlayPlugin {
+                assets_dir: self.assets_dir.clone(),
+            },
             UiPlugin,
-            ShowcaseScenePlugin,
-        ));
-    }
-}
-
-#[derive(Resource, Debug, Clone)]
-struct ShowcaseAssets(Vec<Handle<Image>>);
-
-struct ShowcaseScenePlugin;
-
-impl Plugin for ShowcaseScenePlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup_showcase_scene);
-    }
-}
-
-fn setup_showcase_scene(
-    mut commands: Commands,
-    asset_server: Res<AssetServer>,
-    mut atlas_layouts: ResMut<Assets<TextureAtlasLayout>>,
-) {
-    let tileset: Handle<Image> = asset_server.load("sprites/overworld_tileset.png");
-    let player_img: Handle<Image> = asset_server.load("sprites/player_sheet.png");
-    let goblin_img: Handle<Image> = asset_server.load("sprites/goblin_sheet.png");
-    let vfx_img: Handle<Image> = asset_server.load("sprites/vfx_sheet.png");
-    let ui_img: Handle<Image> = asset_server.load("sprites/ui_icons.png");
-
-    commands.insert_resource(ShowcaseAssets(vec![
-        tileset.clone(),
-        player_img.clone(),
-        goblin_img.clone(),
-        vfx_img.clone(),
-        ui_img.clone(),
-    ]));
-
-    let tile_layout = atlas_layouts.add(TextureAtlasLayout::from_grid(
-        UVec2::new(16, 16),
-        8,
-        4,
-        None,
-        None,
-    ));
-    let player_layout = atlas_layouts.add(TextureAtlasLayout::from_grid(
-        UVec2::new(24, 24),
-        4,
-        5,
-        None,
-        None,
-    ));
-    let goblin_layout = atlas_layouts.add(TextureAtlasLayout::from_grid(
-        UVec2::new(24, 24),
-        4,
-        6,
-        None,
-        None,
-    ));
-    let vfx_layout = atlas_layouts.add(TextureAtlasLayout::from_grid(
-        UVec2::new(32, 32),
-        4,
-        4,
-        None,
-        None,
-    ));
-    let ui_layout = atlas_layouts.add(TextureAtlasLayout::from_grid(
-        UVec2::new(16, 16),
-        10,
-        2,
-        None,
-        None,
-    ));
-
-    // Ground plaza and twilight meadow strip centered in the 480x270 canvas.
-    for row in -5_i32..=4 {
-        for col in -10_i32..=10 {
-            let tile_idx = if (-2..=1).contains(&row) && (-5..=5).contains(&col) {
-                if (row + col).rem_euclid(2) == 0 { 5 } else { 6 }
-            } else if row == 2 && (-5..=5).contains(&col) {
-                9
-            } else if row == 3 && (-5..=5).contains(&col) {
-                8
-            } else {
-                (row + col).rem_euclid(3) as usize
-            };
-            commands.spawn((
-                Sprite::from_atlas_image(
-                    tileset.clone(),
-                    TextureAtlas {
-                        layout: tile_layout.clone(),
-                        index: tile_idx,
-                    },
-                ),
-                Transform::from_translation(snap_translation(
-                    Vec2::new(col as f32 * 16.0, row as f32 * 16.0),
-                    Z_GROUND,
-                )),
-                PIXEL_PERFECT_LAYERS,
-            ));
-        }
-    }
-
-    // Forge anvil and lit torches along the stone backdrop.
-    for (x, y, idx) in [(-64.0, 32.0, 30), (64.0, 32.0, 31), (0.0, 16.0, 26)] {
-        commands.spawn((
-            Sprite::from_atlas_image(
-                tileset.clone(),
-                TextureAtlas {
-                    layout: tile_layout.clone(),
-                    index: idx,
-                },
-            ),
-            Transform::from_translation(snap_translation(Vec2::new(x, y), Z_DECOR)),
-            PIXEL_PERFECT_LAYERS,
-        ));
-    }
-
-    // Hero and Ashwood Goblin sprites on the actor plane.
-    commands.spawn((
-        Sprite::from_atlas_image(
-            player_img,
-            TextureAtlas {
-                layout: player_layout,
-                index: 9,
-            },
-        ),
-        Transform::from_translation(snap_translation(Vec2::new(-32.0, -8.0), Z_ACTORS)),
-        PIXEL_PERFECT_LAYERS,
-    ));
-
-    let mut goblin_sprite = Sprite::from_atlas_image(
-        goblin_img,
-        TextureAtlas {
-            layout: goblin_layout,
-            index: 10,
-        },
-    );
-    goblin_sprite.flip_x = true;
-    commands.spawn((
-        goblin_sprite,
-        Transform::from_translation(snap_translation(Vec2::new(36.0, -8.0), Z_ACTORS)),
-        PIXEL_PERFECT_LAYERS,
-    ));
-
-    // Molten slash arc and heavy telegraph warning flare.
-    commands.spawn((
-        Sprite::from_atlas_image(
-            vfx_img.clone(),
-            TextureAtlas {
-                layout: vfx_layout.clone(),
-                index: 1,
-            },
-        ),
-        Transform::from_translation(snap_translation(Vec2::new(-10.0, -6.0), Z_VFX)),
-        PIXEL_PERFECT_LAYERS,
-    ));
-    commands.spawn((
-        Sprite::from_atlas_image(
-            vfx_img,
-            TextureAtlas {
-                layout: vfx_layout,
-                index: 13,
-            },
-        ),
-        Transform::from_translation(snap_translation(Vec2::new(36.0, 16.0), Z_VFX)),
-        PIXEL_PERFECT_LAYERS,
-    ));
-
-    // Sample action icons rendered on the world-UI layer for visual smoke inspection.
-    for (slot, icon_idx) in [0usize, 1, 2, 3, 4].into_iter().enumerate() {
-        commands.spawn((
-            Sprite::from_atlas_image(
-                ui_img.clone(),
-                TextureAtlas {
-                    layout: ui_layout.clone(),
-                    index: icon_idx,
-                },
-            ),
-            Transform::from_translation(snap_translation(
-                Vec2::new(-40.0 + slot as f32 * 20.0, -96.0),
-                Z_WORLD_UI,
-            )),
-            PIXEL_PERFECT_LAYERS,
         ));
     }
 }
