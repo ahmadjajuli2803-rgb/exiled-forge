@@ -1,0 +1,20 @@
+[
+    (
+        id: "goblin",
+        name: "Ashwood Goblin",
+        max_hp: 48,
+        move_speed: 58.0,
+        attack_damage: 12,
+        attack_range: 22.0,
+        aggro_radius: 130.0,
+        heavy_telegraph_secs: 0.55,
+        attack_cooldown_secs: 1.2,
+        knockback_resistance: 0.15,
+        xp_reward: 35,
+        gold_drop: (min: 6, max: 14),
+        loot_table: [
+            (item_id: "crude_iron_scrap", chance_pct: 55),
+            (item_id: "minor_health_potion", chance_pct: 20),
+        ],
+    ),
+]
