@@ -1,0 +1,38 @@
+(
+    recipes: [
+        (
+            id: "forge_iron_shortsword",
+            name: "Forge Iron Shortsword",
+            output_item: "iron_shortsword",
+            gold_cost: 40,
+            materials: [
+                (item_id: "crude_iron_scrap", quantity: 1),
+            ],
+        ),
+        (
+            id: "forge_oak_buckler",
+            name: "Reinforce Oak Buckler",
+            output_item: "oak_buckler",
+            gold_cost: 35,
+            materials: [
+                (item_id: "crude_iron_scrap", quantity: 1),
+            ],
+        ),
+        (
+            id: "forge_serrated_blade",
+            name: "Temper Serrated Blade",
+            output_item: "serrated_bleed_blade",
+            gold_cost: 160,
+            materials: [
+                (item_id: "crude_iron_scrap", quantity: 3),
+            ],
+        ),
+    ],
+    upgrade_tiers: [
+        (tier: 1, gold_cost: 50, materials: [(item_id: "crude_iron_scrap", quantity: 1)]),
+        (tier: 2, gold_cost: 100, materials: [(item_id: "crude_iron_scrap", quantity: 1)]),
+        (tier: 3, gold_cost: 150, materials: [(item_id: "crude_iron_scrap", quantity: 1)]),
+        (tier: 4, gold_cost: 220, materials: [(item_id: "crude_iron_scrap", quantity: 2)]),
+        (tier: 5, gold_cost: 300, materials: [(item_id: "crude_iron_scrap", quantity: 2)]),
+    ],
+)

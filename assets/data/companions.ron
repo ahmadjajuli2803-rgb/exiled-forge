@@ -1,0 +1,24 @@
+[
+    (
+        id: "ser_kaelen",
+        name: "Ser Kaelen",
+        max_hp: 115,
+        attack_damage: 14,
+        move_speed: 82.0,
+        heals_player: false,
+        personal_quest_id: "sq_kaelens_vow",
+        starting_loyalty: 20,
+        description: "Disgraced foot knight looking to restore his shield's mark.",
+    ),
+    (
+        id: "lyra_ashvale",
+        name: "Lyra Ashvale",
+        max_hp: 95,
+        attack_damage: 11,
+        move_speed: 86.0,
+        heals_player: true,
+        personal_quest_id: "sq_lyras_ashes",
+        starting_loyalty: 20,
+        description: "Village herbalist who mends wounds and wards against night ghosts.",
+    ),
+]

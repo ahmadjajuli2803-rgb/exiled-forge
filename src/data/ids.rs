@@ -46,4 +46,11 @@ macro_rules! define_id_newtype {
 
 define_id_newtype!(ItemId);
 define_id_newtype!(EnemyId);
+define_id_newtype!(QuestId);
+define_id_newtype!(NpcId);
+define_id_newtype!(DialogueId);
+define_id_newtype!(RecipeId);
 define_id_newtype!(RegionId);
+define_id_newtype!(ClassId);
+define_id_newtype!(SkillId);
+define_id_newtype!(CompanionId);

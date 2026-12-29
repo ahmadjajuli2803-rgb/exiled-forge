@@ -1,21 +1,47 @@
+pub mod classes;
+pub mod companions;
+pub mod dialogues;
 pub mod enemies;
 pub mod ids;
 pub mod items;
+pub mod npcs;
+pub mod quests;
+pub mod recipes;
+pub mod regions;
+pub mod skills;
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Cursor, Read};
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use thiserror::Error;
 
+use crate::data::classes::ClassDef;
+use crate::data::companions::CompanionDef;
+use crate::data::dialogues::DialogueNodeDef;
 use crate::data::enemies::{EnemyDef, MAX_HEAVY_TELEGRAPH_SECS, MIN_HEAVY_TELEGRAPH_SECS};
-use crate::data::ids::{EnemyId, ItemId};
+use crate::data::ids::{
+    ClassId, CompanionId, DialogueId, EnemyId, ItemId, NpcId, QuestId, RecipeId, RegionId, SkillId,
+};
 use crate::data::items::{ItemDef, ItemKind, WeaponBonus};
+use crate::data::npcs::NpcDef;
+use crate::data::quests::{QuestDef, QuestObjectiveDef};
+use crate::data::recipes::{RecipeDef, RecipesFile, UpgradeTierDef};
+use crate::data::regions::RegionDef;
+use crate::data::skills::SkillDef;
 
 const ITEMS_FILE: &str = "items.ron";
 const ENEMIES_FILE: &str = "enemies.ron";
+const QUESTS_FILE: &str = "quests.ron";
+const NPCS_FILE: &str = "npcs.ron";
+const DIALOGUES_FILE: &str = "dialogues.ron";
+const RECIPES_FILE: &str = "recipes.ron";
+const CLASSES_FILE: &str = "classes.ron";
+const SKILLS_FILE: &str = "skills.ron";
+const COMPANIONS_FILE: &str = "companions.ron";
+const REGIONS_FILE: &str = "regions.ron";
 
 #[derive(Debug, Error)]
 pub enum DataError {
@@ -57,23 +83,71 @@ pub enum DataError {
 pub struct ContentRegistry {
     items: HashMap<ItemId, ItemDef>,
     enemies: HashMap<EnemyId, EnemyDef>,
+    quests: HashMap<QuestId, QuestDef>,
+    quest_order: Vec<QuestId>,
+    npcs: HashMap<NpcId, NpcDef>,
+    npc_order: Vec<NpcId>,
+    dialogues: HashMap<DialogueId, DialogueNodeDef>,
+    dialogue_order: Vec<DialogueId>,
+    recipes: HashMap<RecipeId, RecipeDef>,
+    recipe_order: Vec<RecipeId>,
+    upgrade_tiers: Vec<UpgradeTierDef>,
+    classes: HashMap<ClassId, ClassDef>,
+    skills: HashMap<SkillId, SkillDef>,
+    skill_order: Vec<SkillId>,
+    companions: HashMap<CompanionId, CompanionDef>,
+    regions: HashMap<RegionId, RegionDef>,
+}
+
+fn parse_ron<T: serde::de::DeserializeOwned>(
+    file: &'static str,
+    reader: impl Read,
+) -> Result<T, DataError> {
+    ron::de::from_reader(reader).map_err(|source| DataError::Parse { file, source })
 }
 
 impl ContentRegistry {
+    /// Kept compatible with M1a foundation tests that pass only items and enemies readers.
     pub fn from_ron_readers(
         items_reader: impl Read,
         enemies_reader: impl Read,
     ) -> Result<Self, DataError> {
-        let raw_items: Vec<ItemDef> =
-            ron::de::from_reader(items_reader).map_err(|source| DataError::Parse {
-                file: ITEMS_FILE,
-                source,
-            })?;
-        let raw_enemies: Vec<EnemyDef> =
-            ron::de::from_reader(enemies_reader).map_err(|source| DataError::Parse {
-                file: ENEMIES_FILE,
-                source,
-            })?;
+        Self::from_all_ron_readers(
+            items_reader,
+            enemies_reader,
+            Cursor::new("[]"),
+            Cursor::new("[]"),
+            Cursor::new("[]"),
+            Cursor::new("(recipes: [], upgrade_tiers: [])"),
+            Cursor::new("[]"),
+            Cursor::new("[]"),
+            Cursor::new("[]"),
+            Cursor::new("[]"),
+        )
+    }
+
+    pub fn from_all_ron_readers(
+        items_reader: impl Read,
+        enemies_reader: impl Read,
+        quests_reader: impl Read,
+        npcs_reader: impl Read,
+        dialogues_reader: impl Read,
+        recipes_reader: impl Read,
+        classes_reader: impl Read,
+        skills_reader: impl Read,
+        companions_reader: impl Read,
+        regions_reader: impl Read,
+    ) -> Result<Self, DataError> {
+        let raw_items: Vec<ItemDef> = parse_ron(ITEMS_FILE, items_reader)?;
+        let raw_enemies: Vec<EnemyDef> = parse_ron(ENEMIES_FILE, enemies_reader)?;
+        let raw_quests: Vec<QuestDef> = parse_ron(QUESTS_FILE, quests_reader)?;
+        let raw_npcs: Vec<NpcDef> = parse_ron(NPCS_FILE, npcs_reader)?;
+        let raw_dialogues: Vec<DialogueNodeDef> = parse_ron(DIALOGUES_FILE, dialogues_reader)?;
+        let raw_recipes: RecipesFile = parse_ron(RECIPES_FILE, recipes_reader)?;
+        let raw_classes: Vec<ClassDef> = parse_ron(CLASSES_FILE, classes_reader)?;
+        let raw_skills: Vec<SkillDef> = parse_ron(SKILLS_FILE, skills_reader)?;
+        let raw_companions: Vec<CompanionDef> = parse_ron(COMPANIONS_FILE, companions_reader)?;
+        let raw_regions: Vec<RegionDef> = parse_ron(REGIONS_FILE, regions_reader)?;
 
         let mut items = HashMap::with_capacity(raw_items.len());
         for item in raw_items {
@@ -97,7 +171,249 @@ impl ContentRegistry {
             }
         }
 
-        Ok(Self { items, enemies })
+        let mut regions = HashMap::with_capacity(raw_regions.len());
+        for region in raw_regions {
+            if region.id.as_str().trim().is_empty() {
+                return Err(DataError::EmptyId { file: REGIONS_FILE });
+            }
+            if regions.insert(region.id.clone(), region.clone()).is_some() {
+                return Err(DataError::DuplicateId {
+                    file: REGIONS_FILE,
+                    id: region.id.to_string(),
+                });
+            }
+        }
+
+        let mut skills = HashMap::with_capacity(raw_skills.len());
+        let mut skill_order = Vec::with_capacity(raw_skills.len());
+        for skill in raw_skills {
+            if skill.id.as_str().trim().is_empty() {
+                return Err(DataError::EmptyId { file: SKILLS_FILE });
+            }
+            skill_order.push(skill.id.clone());
+            if skills.insert(skill.id.clone(), skill.clone()).is_some() {
+                return Err(DataError::DuplicateId {
+                    file: SKILLS_FILE,
+                    id: skill.id.to_string(),
+                });
+            }
+        }
+
+        let mut classes = HashMap::with_capacity(raw_classes.len());
+        for class in raw_classes {
+            if !items.contains_key(&class.starting_weapon) {
+                return Err(DataError::BrokenReference {
+                    file: CLASSES_FILE,
+                    id: class.id.to_string(),
+                    target: format!("item '{}'", class.starting_weapon),
+                });
+            }
+            for sref in &class.skills {
+                if !skills.contains_key(&sref.skill_id) {
+                    return Err(DataError::BrokenReference {
+                        file: CLASSES_FILE,
+                        id: class.id.to_string(),
+                        target: format!("skill '{}'", sref.skill_id),
+                    });
+                }
+            }
+            for cid in &class.starting_consumables {
+                if !items.contains_key(cid) {
+                    return Err(DataError::BrokenReference {
+                        file: CLASSES_FILE,
+                        id: class.id.to_string(),
+                        target: format!("item '{}'", cid),
+                    });
+                }
+            }
+            if classes.insert(class.id.clone(), class.clone()).is_some() {
+                return Err(DataError::DuplicateId {
+                    file: CLASSES_FILE,
+                    id: class.id.to_string(),
+                });
+            }
+        }
+
+        let mut npcs = HashMap::with_capacity(raw_npcs.len());
+        let mut npc_order = Vec::with_capacity(raw_npcs.len());
+        for npc in raw_npcs {
+            if !regions.is_empty() && !regions.contains_key(&npc.region) {
+                return Err(DataError::BrokenReference {
+                    file: NPCS_FILE,
+                    id: npc.id.to_string(),
+                    target: format!("region '{}'", npc.region),
+                });
+            }
+            for stock in &npc.stock {
+                if !items.contains_key(&stock.item_id) {
+                    return Err(DataError::BrokenReference {
+                        file: NPCS_FILE,
+                        id: npc.id.to_string(),
+                        target: format!("item '{}'", stock.item_id),
+                    });
+                }
+            }
+            npc_order.push(npc.id.clone());
+            if npcs.insert(npc.id.clone(), npc.clone()).is_some() {
+                return Err(DataError::DuplicateId {
+                    file: NPCS_FILE,
+                    id: npc.id.to_string(),
+                });
+            }
+        }
+
+        let mut quests = HashMap::with_capacity(raw_quests.len());
+        let mut quest_order = Vec::with_capacity(raw_quests.len());
+        for quest in raw_quests {
+            if !regions.is_empty() && !regions.contains_key(&quest.region) {
+                return Err(DataError::BrokenReference {
+                    file: QUESTS_FILE,
+                    id: quest.id.to_string(),
+                    target: format!("region '{}'", quest.region),
+                });
+            }
+            for obj in &quest.objectives {
+                match obj {
+                    QuestObjectiveDef::Kill { enemy_id, .. } => {
+                        if !enemies.contains_key(enemy_id) {
+                            return Err(DataError::BrokenReference {
+                                file: QUESTS_FILE,
+                                id: quest.id.to_string(),
+                                target: format!("enemy '{enemy_id}'"),
+                            });
+                        }
+                    }
+                    QuestObjectiveDef::TalkTo { npc_id } => {
+                        if !npcs.contains_key(npc_id) {
+                            return Err(DataError::BrokenReference {
+                                file: QUESTS_FILE,
+                                id: quest.id.to_string(),
+                                target: format!("npc '{npc_id}'"),
+                            });
+                        }
+                    }
+                }
+            }
+            quest_order.push(quest.id.clone());
+            if quests.insert(quest.id.clone(), quest.clone()).is_some() {
+                return Err(DataError::DuplicateId {
+                    file: QUESTS_FILE,
+                    id: quest.id.to_string(),
+                });
+            }
+        }
+
+        let mut dialogues = HashMap::with_capacity(raw_dialogues.len());
+        let mut dialogue_order = Vec::with_capacity(raw_dialogues.len());
+        for node in raw_dialogues {
+            if !npcs.contains_key(&node.npc_id) {
+                return Err(DataError::BrokenReference {
+                    file: DIALOGUES_FILE,
+                    id: node.id.to_string(),
+                    target: format!("npc '{}'", node.npc_id),
+                });
+            }
+            for opt in &node.options {
+                if let Some(qid) = &opt.accept_quest
+                    && !quests.contains_key(qid)
+                {
+                    return Err(DataError::BrokenReference {
+                        file: DIALOGUES_FILE,
+                        id: node.id.to_string(),
+                        target: format!("quest '{qid}'"),
+                    });
+                }
+                if let Some(qid) = &opt.fail_quest
+                    && !quests.contains_key(qid)
+                {
+                    return Err(DataError::BrokenReference {
+                        file: DIALOGUES_FILE,
+                        id: node.id.to_string(),
+                        target: format!("quest '{qid}'"),
+                    });
+                }
+                if let Some(qid) = &opt.complete_quest
+                    && !quests.contains_key(qid)
+                {
+                    return Err(DataError::BrokenReference {
+                        file: DIALOGUES_FILE,
+                        id: node.id.to_string(),
+                        target: format!("quest '{qid}'"),
+                    });
+                }
+            }
+            dialogue_order.push(node.id.clone());
+            if dialogues.insert(node.id.clone(), node.clone()).is_some() {
+                return Err(DataError::DuplicateId {
+                    file: DIALOGUES_FILE,
+                    id: node.id.to_string(),
+                });
+            }
+        }
+
+        let mut recipes = HashMap::with_capacity(raw_recipes.recipes.len());
+        let mut recipe_order = Vec::with_capacity(raw_recipes.recipes.len());
+        for recipe in raw_recipes.recipes {
+            if !items.contains_key(&recipe.output_item) {
+                return Err(DataError::BrokenReference {
+                    file: RECIPES_FILE,
+                    id: recipe.id.to_string(),
+                    target: format!("item '{}'", recipe.output_item),
+                });
+            }
+            for mat in &recipe.materials {
+                if !items.contains_key(&mat.item_id) {
+                    return Err(DataError::BrokenReference {
+                        file: RECIPES_FILE,
+                        id: recipe.id.to_string(),
+                        target: format!("material '{}'", mat.item_id),
+                    });
+                }
+            }
+            recipe_order.push(recipe.id.clone());
+            if recipes.insert(recipe.id.clone(), recipe.clone()).is_some() {
+                return Err(DataError::DuplicateId {
+                    file: RECIPES_FILE,
+                    id: recipe.id.to_string(),
+                });
+            }
+        }
+
+        let mut companions = HashMap::with_capacity(raw_companions.len());
+        for comp in raw_companions {
+            if !quests.contains_key(&comp.personal_quest_id) {
+                return Err(DataError::BrokenReference {
+                    file: COMPANIONS_FILE,
+                    id: comp.id.to_string(),
+                    target: format!("quest '{}'", comp.personal_quest_id),
+                });
+            }
+            if companions.insert(comp.id.clone(), comp.clone()).is_some() {
+                return Err(DataError::DuplicateId {
+                    file: COMPANIONS_FILE,
+                    id: comp.id.to_string(),
+                });
+            }
+        }
+
+        Ok(Self {
+            items,
+            enemies,
+            quests,
+            quest_order,
+            npcs,
+            npc_order,
+            dialogues,
+            dialogue_order,
+            recipes,
+            recipe_order,
+            upgrade_tiers: raw_recipes.upgrade_tiers,
+            classes,
+            skills,
+            skill_order,
+            companions,
+            regions,
+        })
     }
 
     pub fn item(&self, id: &ItemId) -> Option<&ItemDef> {
@@ -108,6 +424,42 @@ impl ContentRegistry {
         self.enemies.get(id)
     }
 
+    pub fn quest(&self, id: &QuestId) -> Option<&QuestDef> {
+        self.quests.get(id)
+    }
+
+    pub fn npc(&self, id: &NpcId) -> Option<&NpcDef> {
+        self.npcs.get(id)
+    }
+
+    pub fn dialogue(&self, id: &DialogueId) -> Option<&DialogueNodeDef> {
+        self.dialogues.get(id)
+    }
+
+    pub fn recipe(&self, id: &RecipeId) -> Option<&RecipeDef> {
+        self.recipes.get(id)
+    }
+
+    pub fn upgrade_tier(&self, tier: u8) -> Option<&UpgradeTierDef> {
+        self.upgrade_tiers.iter().find(|t| t.tier == tier)
+    }
+
+    pub fn class(&self, id: &ClassId) -> Option<&ClassDef> {
+        self.classes.get(id)
+    }
+
+    pub fn skill(&self, id: &SkillId) -> Option<&SkillDef> {
+        self.skills.get(id)
+    }
+
+    pub fn companion(&self, id: &CompanionId) -> Option<&CompanionDef> {
+        self.companions.get(id)
+    }
+
+    pub fn region(&self, id: &RegionId) -> Option<&RegionDef> {
+        self.regions.get(id)
+    }
+
     pub fn items(&self) -> impl Iterator<Item = &ItemDef> {
         self.items.values()
     }
@@ -116,12 +468,68 @@ impl ContentRegistry {
         self.enemies.values()
     }
 
+    pub fn quests(&self) -> impl Iterator<Item = &QuestDef> {
+        self.quest_order.iter().filter_map(|id| self.quests.get(id))
+    }
+
+    pub fn npcs(&self) -> impl Iterator<Item = &NpcDef> {
+        self.npc_order.iter().filter_map(|id| self.npcs.get(id))
+    }
+
+    pub fn dialogues(&self) -> impl Iterator<Item = &DialogueNodeDef> {
+        self.dialogue_order
+            .iter()
+            .filter_map(|id| self.dialogues.get(id))
+    }
+
+    pub fn recipes(&self) -> impl Iterator<Item = &RecipeDef> {
+        self.recipe_order
+            .iter()
+            .filter_map(|id| self.recipes.get(id))
+    }
+
+    pub fn skills(&self) -> impl Iterator<Item = &SkillDef> {
+        self.skill_order.iter().filter_map(|id| self.skills.get(id))
+    }
+
+    pub fn regions(&self) -> impl Iterator<Item = &RegionDef> {
+        self.regions.values()
+    }
+
     pub fn item_count(&self) -> usize {
         self.items.len()
     }
 
     pub fn enemy_count(&self) -> usize {
         self.enemies.len()
+    }
+
+    pub fn quest_count(&self) -> usize {
+        self.quests.len()
+    }
+
+    pub fn npc_count(&self) -> usize {
+        self.npcs.len()
+    }
+
+    pub fn class_count(&self) -> usize {
+        self.classes.len()
+    }
+
+    pub fn skill_count(&self) -> usize {
+        self.skills.len()
+    }
+
+    pub fn companion_count(&self) -> usize {
+        self.companions.len()
+    }
+
+    pub fn region_count(&self) -> usize {
+        self.regions.len()
+    }
+
+    pub fn recipe_count(&self) -> usize {
+        self.recipes.len()
     }
 }
 
@@ -340,20 +748,25 @@ fn validate_enemy(
     Ok(())
 }
 
+fn open_data_file(assets_dir: &Path, name: &str) -> Result<BufReader<File>, DataError> {
+    let path = assets_dir.join("data").join(name);
+    let file = File::open(&path).map_err(|source| DataError::Io { path, source })?;
+    Ok(BufReader::new(file))
+}
+
 pub fn load_registry_from_dir(assets_dir: &Path) -> Result<ContentRegistry, DataError> {
-    let items_path = assets_dir.join("data").join(ITEMS_FILE);
-    let enemies_path = assets_dir.join("data").join(ENEMIES_FILE);
-
-    let items_file = File::open(&items_path).map_err(|source| DataError::Io {
-        path: items_path,
-        source,
-    })?;
-    let enemies_file = File::open(&enemies_path).map_err(|source| DataError::Io {
-        path: enemies_path,
-        source,
-    })?;
-
-    ContentRegistry::from_ron_readers(BufReader::new(items_file), BufReader::new(enemies_file))
+    ContentRegistry::from_all_ron_readers(
+        open_data_file(assets_dir, ITEMS_FILE)?,
+        open_data_file(assets_dir, ENEMIES_FILE)?,
+        open_data_file(assets_dir, QUESTS_FILE)?,
+        open_data_file(assets_dir, NPCS_FILE)?,
+        open_data_file(assets_dir, DIALOGUES_FILE)?,
+        open_data_file(assets_dir, RECIPES_FILE)?,
+        open_data_file(assets_dir, CLASSES_FILE)?,
+        open_data_file(assets_dir, SKILLS_FILE)?,
+        open_data_file(assets_dir, COMPANIONS_FILE)?,
+        open_data_file(assets_dir, REGIONS_FILE)?,
+    )
 }
 
 #[cfg(target_os = "android")]
@@ -363,19 +776,24 @@ pub fn load_registry_from_android_apk() -> Result<ContentRegistry, DataError> {
         .ok_or(DataError::AndroidAssetMissing {
             path: "android_app",
         })?;
-    let asset_manager = app.asset_manager();
-    let items_asset = asset_manager
-        .open(c"data/items.ron")
-        .ok_or(DataError::AndroidAssetMissing {
-            path: "data/items.ron",
-        })?;
-    let enemies_asset = asset_manager
-        .open(c"data/enemies.ron")
-        .ok_or(DataError::AndroidAssetMissing {
-            path: "data/enemies.ron",
-        })?;
+    let am = app.asset_manager();
+    let open = |rel: &'static std::ffi::CStr, label: &'static str| {
+        am.open(rel)
+            .ok_or(DataError::AndroidAssetMissing { path: label })
+    };
 
-    ContentRegistry::from_ron_readers(items_asset, enemies_asset)
+    ContentRegistry::from_all_ron_readers(
+        open(c"data/items.ron", "data/items.ron")?,
+        open(c"data/enemies.ron", "data/enemies.ron")?,
+        open(c"data/quests.ron", "data/quests.ron")?,
+        open(c"data/npcs.ron", "data/npcs.ron")?,
+        open(c"data/dialogues.ron", "data/dialogues.ron")?,
+        open(c"data/recipes.ron", "data/recipes.ron")?,
+        open(c"data/classes.ron", "data/classes.ron")?,
+        open(c"data/skills.ron", "data/skills.ron")?,
+        open(c"data/companions.ron", "data/companions.ron")?,
+        open(c"data/regions.ron", "data/regions.ron")?,
+    )
 }
 
 #[derive(Debug, Clone)]
@@ -405,9 +823,13 @@ impl Plugin for DataPlugin {
         match loaded {
             Ok(registry) => {
                 info!(
-                    "Loaded content registry ({} items, {} enemies)",
+                    "Loaded content registry ({} items, {} enemies, {} quests, {} npcs, {} classes, {} skills)",
                     registry.item_count(),
-                    registry.enemy_count()
+                    registry.enemy_count(),
+                    registry.quest_count(),
+                    registry.npc_count(),
+                    registry.class_count(),
+                    registry.skill_count(),
                 );
                 app.insert_resource(registry);
             }

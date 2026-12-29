@@ -5,6 +5,10 @@ use crate::data::ids::{EnemyId, ItemId};
 pub const MIN_HEAVY_TELEGRAPH_SECS: f32 = 0.40;
 pub const MAX_HEAVY_TELEGRAPH_SECS: f32 = 0.70;
 
+fn default_faction() -> String {
+    "monster".to_owned()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DropRange {
@@ -36,4 +40,12 @@ pub struct EnemyDef {
     pub gold_drop: DropRange,
     #[serde(default)]
     pub loot_table: Vec<LootDropDef>,
+    #[serde(default)]
+    pub is_undead: bool,
+    #[serde(default)]
+    pub is_boss: bool,
+    #[serde(default)]
+    pub nocturnal_only: bool,
+    #[serde(default = "default_faction")]
+    pub faction: String,
 }

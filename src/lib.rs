@@ -1,5 +1,11 @@
+pub mod audio;
 pub mod core;
 pub mod data;
+pub mod e2e_api;
+pub mod gameplay;
+pub mod save;
+pub mod ui;
+pub mod world;
 
 use std::fs::File;
 use std::io::Read;
@@ -9,17 +15,19 @@ use std::time::{Duration, Instant};
 use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
-use bevy::state::app::StatesPlugin;
-use bevy::time::TimeUpdateStrategy;
 use bevy::window::{Window, WindowPlugin, WindowResolution};
 use bevy::winit::WinitSettings;
 
+use crate::audio::AudioPlugin;
 use crate::core::viewport::{
     PIXEL_PERFECT_LAYERS, Z_ACTORS, Z_DECOR, Z_GROUND, Z_VFX, Z_WORLD_UI, snap_translation,
 };
-use crate::core::{AppState, CoreHeadlessPlugin, CorePlugin, FIXED_SIM_HZ};
+use crate::core::{CoreHeadlessPlugin, CorePlugin};
 use crate::data::ids::{EnemyId, ItemId};
-use crate::data::{ContentRegistry, DataPlugin, load_registry_from_dir};
+use crate::data::{DataPlugin, load_registry_from_dir};
+use crate::gameplay::GameplayPlugin;
+use crate::ui::UiPlugin;
+use crate::world::WorldPlugin;
 
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -29,6 +37,25 @@ pub const REQUIRED_SPRITES: &[(&str, u32, u32)] = &[
     ("sprites/overworld_tileset.png", 128, 64),
     ("sprites/vfx_sheet.png", 128, 128),
     ("sprites/ui_icons.png", 160, 32),
+];
+
+pub const REQUIRED_MAPS: &[&str] = &[
+    "maps/overworld.ldtk",
+    "maps/dungeons/sunken_crypt.ldtk",
+];
+
+pub const REQUIRED_AUDIO: &[&str] = &[
+    "audio/bgm_day.wav",
+    "audio/bgm_night.wav",
+    "audio/bgm_dungeon.wav",
+    "audio/ambience_rain.wav",
+    "audio/ambience_fog.wav",
+    "audio/sfx_swing.wav",
+    "audio/sfx_hit.wav",
+    "audio/sfx_dodge.wav",
+    "audio/sfx_parry.wav",
+    "audio/sfx_spell.wav",
+    "audio/sfx_heal.wav",
 ];
 
 #[derive(Debug, Clone)]
@@ -81,6 +108,9 @@ impl Plugin for ExiledForgeHeadlessPlugin {
             DataPlugin {
                 assets_dir: self.assets_dir.clone(),
             },
+            WorldPlugin,
+            AudioPlugin,
+            GameplayPlugin,
         ));
     }
 }
@@ -105,6 +135,10 @@ impl Plugin for ExiledForgePlugin {
             DataPlugin {
                 assets_dir: self.assets_dir.clone(),
             },
+            WorldPlugin,
+            AudioPlugin,
+            GameplayPlugin,
+            UiPlugin,
             ShowcaseScenePlugin,
         ));
     }
@@ -296,6 +330,7 @@ struct RenderSmokeState {
     started_at: Instant,
     total_frames: u32,
     ready_frames: u32,
+    attempts: u32,
     requested: bool,
 }
 
@@ -310,6 +345,7 @@ impl Plugin for RenderSmokePlugin {
             started_at: Instant::now(),
             total_frames: 0,
             ready_frames: 0,
+            attempts: 0,
             requested: false,
         })
         .add_systems(Update, drive_render_smoke);
@@ -320,6 +356,7 @@ fn drive_render_smoke(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     assets: Option<Res<ShowcaseAssets>>,
+    canvas: Option<Res<crate::core::viewport::VirtualCanvasHandle>>,
     mut state: ResMut<RenderSmokeState>,
     mut exit_writer: MessageWriter<AppExit>,
 ) {
@@ -351,24 +388,59 @@ fn drive_render_smoke(
     }
 
     state.ready_frames = state.ready_frames.saturating_add(1);
-    if state.ready_frames < 5 {
+    let wait_target = if state.attempts == 0 { 30 } else { 15 };
+    if state.ready_frames < wait_target {
         return;
     }
 
+    let use_canvas_fallback = state.attempts >= 2;
+    let target = if use_canvas_fallback
+        && let Some(canvas_handle) = canvas
+    {
+        info!("Render smoke falling back to offscreen VirtualCanvasHandle capture");
+        Screenshot::image(canvas_handle.0.clone())
+    } else {
+        Screenshot::primary_window()
+    };
+
     let out = state.output_path.clone();
     let mut saver = save_to_disk(out.clone());
-    commands.spawn(Screenshot::primary_window()).observe(
-        move |captured: On<ScreenshotCaptured>, mut exit_writer: MessageWriter<AppExit>| {
+    let attempt_idx = state.attempts;
+    commands.spawn(target).observe(
+        move |captured: On<ScreenshotCaptured>,
+              mut smoke: ResMut<RenderSmokeState>,
+              mut exit_writer: MessageWriter<AppExit>| {
+            let has_non_black = captured
+                .image
+                .data
+                .as_ref()
+                .is_some_and(|bytes| {
+                    bytes
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .any(|px| px[0] > 0 || px[1] > 0 || px[2] > 0)
+                });
+            if !has_non_black && attempt_idx < 3 {
+                warn!("Render smoke attempt {attempt_idx} captured all-black frame; retrying");
+                smoke.requested = false;
+                smoke.ready_frames = 0;
+                return;
+            }
             saver(captured);
             let ok = std::fs::metadata(&out).is_ok_and(|meta| meta.len() > 0);
-            if ok {
+            if ok && has_non_black {
                 exit_writer.write(AppExit::Success);
             } else {
-                error!("Screenshot file was not written: {}", out.display());
+                error!(
+                    "Screenshot failed verification (ok={ok}, has_non_black={has_non_black}): {}",
+                    out.display()
+                );
                 exit_writer.write(AppExit::error());
             }
         },
     );
+    state.attempts = state.attempts.saturating_add(1);
     state.requested = true;
 }
 
@@ -425,6 +497,26 @@ pub fn validate_assets(assets_dir: &Path) -> Result<AssetValidationReport, Strin
         }
     }
 
+    for rel_map in REQUIRED_MAPS {
+        let map_path = assets_dir.join(rel_map);
+        let chunks = crate::world::ldtk::load_ldtk_chunks(&map_path)?;
+        if chunks.is_empty() {
+            return Err(format!("LDtk map {} contains 0 levels", map_path.display()));
+        }
+    }
+
+    for rel_audio in REQUIRED_AUDIO {
+        let audio_path = assets_dir.join(rel_audio);
+        let mut file = File::open(&audio_path)
+            .map_err(|err| format!("missing audio {}: {err}", audio_path.display()))?;
+        let mut hdr = [0u8; 12];
+        file.read_exact(&mut hdr)
+            .map_err(|err| format!("invalid audio header {}: {err}", audio_path.display()))?;
+        if &hdr[0..4] != b"RIFF" || &hdr[8..12] != b"WAVE" {
+            return Err(format!("audio {} is not a valid WAV file", audio_path.display()));
+        }
+    }
+
     Ok(AssetValidationReport {
         items: registry.item_count(),
         enemies: registry.enemy_count(),
@@ -461,27 +553,10 @@ pub fn run_headless_smoke(ticks: u32, assets_dir: &Path) -> Result<HeadlessSmoke
 
     let started = Instant::now();
     let _ = validate_assets(assets_dir)?;
-    let registry: ContentRegistry =
-        load_registry_from_dir(assets_dir).map_err(|err| err.to_string())?;
-
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, StatesPlugin))
-        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
-            1.0 / FIXED_SIM_HZ,
-        )))
-        .insert_resource(registry)
-        .add_plugins(ExiledForgeHeadlessPlugin {
-            assets_dir: assets_dir.to_path_buf(),
-        });
-
-    app.world_mut()
-        .resource_mut::<NextState<AppState>>()
-        .set_if_different(AppState::Playing);
-
-    // First Bevy update advances dt = 0.0, so run ticks + 1 updates for N fixed steps.
-    for _ in 0..ticks.saturating_add(1) {
-        app.update();
-    }
+    let save_dir = std::env::temp_dir().join("exiled-forge-smoke");
+    let mut driver = crate::e2e_api::GameDriver::new(assets_dir, &save_dir)?;
+    driver.start_new_game("vanguard")?;
+    driver.step_ticks(ticks);
 
     let startup_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     Ok(HeadlessSmokeReport {
@@ -489,7 +564,7 @@ pub fn run_headless_smoke(ticks: u32, assets_dir: &Path) -> Result<HeadlessSmoke
         ticks,
         startup_ms,
         rss_mb: read_rss_mb(),
-        active_chunks: 0,
+        active_chunks: driver.active_chunk_count(),
     })
 }
 

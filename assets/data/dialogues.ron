@@ -1,0 +1,165 @@
+[
+    (
+        id: "miller_bram_intro",
+        npc_id: "miller_bram",
+        speaker: "Miller Bram",
+        text: "Crypt rats have overrun my grain cellar again. Six beasts tearing open sacks every night.",
+        options: [
+            (
+                text: "Accept job: clear six crypt rats from the cellar.",
+                next_node: Some("miller_bram_accepted"),
+                accept_quest: Some("sq_millers_cellar"),
+            ),
+            (
+                text: "Refuse to help with the cellar.",
+                next_node: Some("miller_bram_refused"),
+                fail_quest: Some("sq_millers_cellar"),
+            ),
+            (
+                text: "Diagnose the damp stonework so grain lasts longer.",
+                attr_check: Some((attr: Intelligence, min: 4)),
+                rep_delta: [("Oakhaven", 10)],
+                next_node: Some("miller_bram_smart"),
+            ),
+        ],
+    ),
+    (
+        id: "miller_bram_accepted",
+        npc_id: "miller_bram",
+        speaker: "Miller Bram",
+        text: "Thank you. Check south of the square and return once six rats fall.",
+        options: [],
+    ),
+    (
+        id: "miller_bram_refused",
+        npc_id: "miller_bram",
+        speaker: "Miller Bram",
+        text: "Fine. Oakhaven will fend for itself then.",
+        options: [],
+    ),
+    (
+        id: "miller_bram_smart",
+        npc_id: "miller_bram",
+        speaker: "Miller Bram",
+        text: "Clever eye. Sealing the lower drain will save next month's flour too.",
+        options: [],
+    ),
+    (
+        id: "miller_bram_turn_in",
+        npc_id: "miller_bram",
+        speaker: "Miller Bram",
+        text: "The cellar sounds quiet again. Ready to claim your pay?",
+        options: [
+            (
+                text: "Complete Bayangan di Gudang Kincir.",
+                complete_quest: Some("sq_millers_cellar"),
+                next_node: Some("miller_bram_done"),
+            ),
+        ],
+    ),
+    (
+        id: "miller_bram_done",
+        npc_id: "miller_bram",
+        speaker: "Miller Bram",
+        text: "Here is your coin, friend. You have earned Oakhaven's trust.",
+        options: [],
+    ),
+    (
+        id: "captain_aldric_intro",
+        npc_id: "captain_aldric",
+        speaker: "Captain Aldric",
+        text: "Bandits test the east road at dusk. State your business with the watch.",
+        options: [
+            (
+                text: "Swear the Oath of the Watch.",
+                min_rep: Some(("Oakhaven", 50)),
+                accept_quest: Some("sq_oakhaven_oath"),
+                next_node: Some("captain_aldric_oath"),
+            ),
+            (
+                text: "Negotiate a calm patrol schedule to protect carts.",
+                attr_check: Some((attr: Intelligence, min: 4)),
+                rep_delta: [("Oakhaven", 20)],
+                next_node: Some("captain_aldric_peace"),
+            ),
+            (
+                text: "Offer supplies and watch reports for the hamlet.",
+                rep_delta: [("Oakhaven", 20)],
+                next_node: Some("captain_aldric_thanks"),
+            ),
+        ],
+    ),
+    (
+        id: "captain_aldric_oath",
+        npc_id: "captain_aldric",
+        speaker: "Captain Aldric",
+        text: "Drive two bandits from the Ashwood road and the watch honors your name.",
+        options: [],
+    ),
+    (
+        id: "captain_aldric_peace",
+        npc_id: "captain_aldric",
+        speaker: "Captain Aldric",
+        text: "Sound reasoning. We will stagger the lanterns and avoid panic.",
+        options: [],
+    ),
+    (
+        id: "captain_aldric_thanks",
+        npc_id: "captain_aldric",
+        speaker: "Captain Aldric",
+        text: "Good report. Oakhaven remembers those who stand watch.",
+        options: [],
+    ),
+    (
+        id: "innkeeper_mara_intro",
+        npc_id: "innkeeper_mara",
+        speaker: "Mara the Innkeeper",
+        text: "Warm stew by the hearth, traveler. Care to lend a hand securing the road?",
+        options: [
+            (
+                text: "Help repair the shutters and share road news.",
+                rep_delta: [("Oakhaven", 20)],
+                next_node: Some("innkeeper_mara_thanks"),
+            ),
+        ],
+    ),
+    (
+        id: "innkeeper_mara_thanks",
+        npc_id: "innkeeper_mara",
+        speaker: "Mara the Innkeeper",
+        text: "Bless you. Folk around the hearth already speak well of your help.",
+        options: [],
+    ),
+    (
+        id: "vesper_nightbroker_intro",
+        npc_id: "vesper_nightbroker",
+        speaker: "Vesper the Nightbroker",
+        text: "Daylight hides too much. Speak fast before the dawn bell.",
+        options: [
+            (
+                text: "Decipher the cipher marks on the lantern post.",
+                attr_check: Some((attr: Intelligence, min: 4)),
+                rep_delta: [("Oakhaven", 5)],
+                next_node: Some("vesper_nightbroker_cipher"),
+            ),
+            (
+                text: "Ask about the Sunken Crypt lever.",
+                next_node: Some("vesper_nightbroker_tip"),
+            ),
+        ],
+    ),
+    (
+        id: "vesper_nightbroker_cipher",
+        npc_id: "vesper_nightbroker",
+        speaker: "Vesper the Nightbroker",
+        text: "Sharp mind. The vault north of the crypt chamber answers to the east lever.",
+        options: [],
+    ),
+    (
+        id: "vesper_nightbroker_tip",
+        npc_id: "vesper_nightbroker",
+        speaker: "Vesper the Nightbroker",
+        text: "Keep a torch close underground. Traps wait just past the threshold.",
+        options: [],
+    ),
+]

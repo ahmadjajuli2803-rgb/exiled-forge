@@ -98,6 +98,7 @@ pub fn setup_pixel_perfect_viewport(
             clear_color: ClearColorConfig::Custom(palette::TWILIGHT_SLATE),
             ..default()
         },
+        bevy::render::view::Tonemapping::None,
         RenderTarget::Image(canvas_handle.clone().into()),
         Msaa::Off,
         InGameCamera,
@@ -118,6 +119,7 @@ pub fn setup_pixel_perfect_viewport(
             clear_color: ClearColorConfig::Custom(palette::LETTERBOX_BG),
             ..default()
         },
+        bevy::render::view::Tonemapping::None,
         Msaa::Off,
         OuterCamera,
         IsDefaultUiCamera,

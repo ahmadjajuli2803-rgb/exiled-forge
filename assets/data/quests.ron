@@ -1,0 +1,78 @@
+[
+    (
+        id: "mq_forged_in_exile",
+        title: "The Cracked Bell of Oakhaven",
+        is_main_quest: true,
+        region: "SunkenCrypt",
+        objectives: [
+            Kill(enemy_id: "crypt_warden_boss", count: 1),
+        ],
+        rewards: (
+            xp: 450,
+            gold: 250,
+            reputation: [("Oakhaven", 25)],
+        ),
+        description: "Enter the Sunken Crypt east of Oakhaven and silence the Crypt Warden.",
+    ),
+    (
+        id: "sq_millers_cellar",
+        title: "Bayangan di Gudang Kincir",
+        is_main_quest: false,
+        region: "Oakhaven",
+        objectives: [
+            Kill(enemy_id: "crypt_rat", count: 6),
+            TalkTo(npc_id: "miller_bram"),
+        ],
+        rewards: (
+            xp: 180,
+            gold: 95,
+            reputation: [("Oakhaven", 10)],
+        ),
+        description: "Clear six crypt rats from Bram's grain store and report back.",
+    ),
+    (
+        id: "sq_oakhaven_oath",
+        title: "Oath of the Watch",
+        is_main_quest: false,
+        region: "Oakhaven",
+        objectives: [
+            Kill(enemy_id: "bandit", count: 2),
+        ],
+        rewards: (
+            xp: 260,
+            gold: 160,
+            reputation: [("Oakhaven", 20)],
+        ),
+        description: "Exclusive garrison contract granted to trusted allies of Oakhaven.",
+    ),
+    (
+        id: "sq_kaelens_vow",
+        title: "Broken Standard",
+        is_main_quest: false,
+        region: "AshwoodWilds",
+        objectives: [
+            Kill(enemy_id: "skeleton_knight", count: 2),
+        ],
+        rewards: (
+            xp: 220,
+            gold: 120,
+            reputation: [("Oakhaven", 10)],
+        ),
+        description: "Help Ser Kaelen recover honor by laying fallen knights to rest.",
+    ),
+    (
+        id: "sq_lyras_ashes",
+        title: "Lanterns in the Mire",
+        is_main_quest: false,
+        region: "AshwoodWilds",
+        objectives: [
+            Kill(enemy_id: "wraith", count: 1),
+        ],
+        rewards: (
+            xp: 220,
+            gold: 120,
+            reputation: [("Oakhaven", 10)],
+        ),
+        description: "Assist Lyra Ashvale in scattering a wandering night wraith.",
+    ),
+]
